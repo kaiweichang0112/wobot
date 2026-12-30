@@ -1,0 +1,94 @@
+name: Android trial build
+
+# A feasibility check on this branch only, not meant for main: builds the app for
+# Android as it stands, and starts it on an emulator.
+on:
+  push:
+    branches: [claude/project-thread-k1x6mv]
+    paths:
+      - app/**
+      - .github/workflows/android-trial.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-trial
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.44.6"
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Stand in for the Firebase config
+        run: |
+          cat > lib/firebase_options.dart <<'DART'
+          import 'package:firebase_core/firebase_core.dart';
+
+          class DefaultFirebaseOptions {
+            static FirebaseOptions get currentPlatform => const FirebaseOptions(
+              apiKey: 'ci',
+              appId: '1:1:android:1',
+              messagingSenderId: '1',
+              projectId: 'ci',
+            );
+          }
+          DART
+
+      - name: Build
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          java -version
+          flutter build apk "--$MODE"
+          ls -l build/app/outputs/flutter-apk
+
+      - name: Show the merged manifest
+        if: always()
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          apk=$(ls build/app/outputs/flutter-apk/app-"$MODE".apk)
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          "$tools/aapt2" dump badging "$apk" | grep -E "sdkVersion|targetSdk|permission|native-code"
+
+      - name: Start it on an emulator
+        if: matrix.mode == 'debug'
+        timeout-minutes: 12
+        run: |
+          sudo chmod 666 /dev/kvm
+          image='system-images;android-35;google_apis;x86_64'
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tools > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n trial -k "$image"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          nohup emulator -avd trial -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          adb install build/app/outputs/flutter-apk/app-debug.apk
+          adb logcat -c
+          adb shell am start -W -n com.kaiweichang.wobot/.MainActivity
+          sleep 30
+          echo "pid: $(adb shell pidof com.kaiweichang.wobot)"
+          adb logcat -d | grep -iE "flutter|AndroidRuntime|wobot" | tail -80
+          adb exec-out screencap -p > /tmp/screen.png
+          echo SCREEN_BEGIN; base64 -w 200 /tmp/screen.png; echo SCREEN_END
