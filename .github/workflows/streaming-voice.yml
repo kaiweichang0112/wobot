@@ -1,0 +1,94 @@
+name: Streaming voice prototype
+
+# Measures prototypes/streaming_voice on an Android emulator and an iOS simulator.
+# On this branch only, not meant for main.
+on:
+  push:
+    branches: [claude/project-thread-v1lp13]
+    paths:
+      - prototypes/streaming_voice/**
+      - .github/workflows/streaming-voice.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: streaming-voice
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 35] # Android 12, the assumed minimum, and 15
+    defaults:
+      run:
+        working-directory: prototypes/streaming_voice
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.44.6"
+          channel: stable
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+
+      - name: Boot an emulator
+        timeout-minutes: 8
+        run: |
+          sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image='system-images;android-${{ matrix.api }};google_apis;x86_64'
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tools > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n trial -k "$image"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          timeout 240 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' \
+            || { tail -40 /tmp/emulator.log; exit 1; }
+
+      # Built first: a build beside the measurements would disturb their timing.
+      - run: flutter build apk --debug --target-platform android-x64 --target integration_test/measure_test.dart
+
+      - name: Measure
+        timeout-minutes: 12
+        run: flutter test integration_test -d emulator-5554
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: prototypes/streaming_voice
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.44.6"
+          channel: stable
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+
+      - name: Boot a simulator
+        timeout-minutes: 8
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+
+      - run: flutter build ios --simulator --debug --target integration_test/measure_test.dart
+
+      - name: Measure
+        timeout-minutes: 15
+        run: flutter test integration_test -d "$SIMULATOR"

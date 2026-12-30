@@ -1,0 +1,25 @@
+name: streaming_voice
+description: "Prototype: play a spoken reply while it is still arriving."
+publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_soloud: ^4.1.7
+  just_audio: ^0.10.6
+  path_provider: ^2.1.6
+  audio_session: ^0.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  integration_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
