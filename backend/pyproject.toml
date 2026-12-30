@@ -55,6 +55,7 @@ dev = [
     "pytest-asyncio>=1.4.0",
     "ragas>=0.4.3,<0.5",
     "ruff>=0.16.9",
+    "scrapling[rag]==0.5.4",
 ]
 
 [tool.uv]
