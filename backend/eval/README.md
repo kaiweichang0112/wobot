@@ -16,7 +16,7 @@ models (paid calls). A judge model then grades the replies a run kept (`judge`, 
 | `datasets/recommendation-v2.yaml` | Needs, with the products that fit, those never to show and the facet query that finds them: 18 / 3 |
 | `datasets/turns-v1.yaml` | Conversations whose last turn is scored: 8 / 2 |
 | `gold/` | Labels a person wrote from the sources; see `gold/README.md` |
-| `comparisons/` | Write-ups that compare versions, such as [v1 against v2](comparisons/agent-v1-v2.md) |
+| `comparisons/` | Write-ups that compare versions, such as [v1 against v2](comparisons/agent-v1-v2.md), and [test designs](comparisons/scrapling-markdown-design.md) |
 | `runs/` | Reports, gitignored |
 
 ## Commands
